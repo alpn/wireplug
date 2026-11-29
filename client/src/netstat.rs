@@ -90,7 +90,7 @@ pub(crate) struct NetworkState {
 impl NetworkState {
     pub async fn new(wg_if_name: &str) -> anyhow::Result<Self> {
         Ok(Self {
-            current: NetInfo::detect(wg_if_name),
+            current: NetInfo::default(),
             last_online: None,
             wg_if_name: wg_if_name.to_owned(),
         })
@@ -152,7 +152,7 @@ impl NetworkState {
     /// Update current NetInfo, and check if we have a new public IP.
     /// If we went offline, or back online but with the same public IP
     /// as before, this will return `false`
-    pub fn update_and_detect_public_ip_change(&mut self) -> bool {
+    pub(crate) fn update_and_detect_public_ip_change(&mut self) -> bool {
         self.current = NetInfo::detect(&self.wg_if_name);
         if self.current.offline() {
             log::debug!("netmon: Offline");
