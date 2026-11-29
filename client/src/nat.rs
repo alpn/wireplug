@@ -1,3 +1,4 @@
+use portmapper::Protocol;
 use shared::protocol;
 use std::{
     io::Write,
@@ -5,17 +6,19 @@ use std::{
     time::Duration,
 };
 
-#[derive(Debug)]
-pub(crate) struct PortMappingNat {
-    pub _listen_port: u16,
-    pub obsereved_port: u16,
+use crate::utils;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PortMapping {
+    pub local_port: u16,
+    pub public_port: u16,
 }
 
-impl PortMappingNat {
-    fn new(listen_port: u16, observed_port: u16) -> Self {
+impl PortMapping {
+    fn new(local_port: u16, observed_port: u16) -> Self {
         Self {
-            _listen_port: listen_port,
-            obsereved_port: observed_port,
+            local_port,
+            public_port: observed_port,
         }
     }
 }
@@ -23,8 +26,75 @@ impl PortMappingNat {
 #[derive(Debug)]
 pub(crate) enum NatKind {
     Easy,
-    FixedPortMapping(PortMappingNat),
+    FixedPortMapping(PortMapping),
     Hard,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) enum NatHolePunchingState {
+    #[default]
+    Unknown,
+    //NoNat,
+    FixedPortMapping(PortMapping),
+    TryPortMapping,
+    Unreachable,
+}
+
+impl NatHolePunchingState {
+    pub(crate) fn get_local_port(self) -> Option<u16> {
+        if let Self::FixedPortMapping(mapping) = self {
+            Some(mapping.local_port)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn get_public_port(self) -> Option<u16> {
+        if let Self::FixedPortMapping(mapping) = self {
+            Some(mapping.public_port)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn has_work(self) -> bool {
+        matches!(self, Self::Unknown | Self::TryPortMapping)
+    }
+
+    pub(crate) fn needs_relay(self) -> bool {
+        matches!(self, Self::Unreachable)
+    }
+
+    pub(crate) async fn do_work(&mut self) {
+        log::trace!("NatHolePunchingState::do_work() start @{self:?}");
+        match self {
+            Self::Unknown => {
+                let new_port = utils::get_random_port();
+                *self = match detect_kind(new_port).unwrap() {
+                    NatKind::Easy => {
+                        Self::FixedPortMapping(PortMapping::new(new_port, new_port))
+                    }
+                    NatKind::FixedPortMapping(port_mapping) => {
+                        Self::FixedPortMapping(port_mapping)
+                    }
+                    NatKind::Hard => Self::TryPortMapping,
+                };
+            }
+            Self::TryPortMapping => {
+                let new_port = utils::get_random_port();
+                *self = match request_port_mapping(new_port).await {
+                    Some(mapped_port) => {
+                        Self::FixedPortMapping(PortMapping::new(new_port, mapped_port))
+                    }
+                    None => Self::Unreachable,
+                }
+            }
+            _ => {
+                log::error!("unexpected state");
+            }
+        }
+        log::trace!("NatHolePunchingState::do_work() end @{self:?}");
+    }
 }
 
 fn send_stun_request(
@@ -54,7 +124,7 @@ fn send_stun_request(
     Ok(response)
 }
 
-pub fn detect_kind(local_port: u16) -> Result<NatKind, std::io::Error> {
+pub(crate) fn detect_kind(local_port: u16) -> Result<NatKind, std::io::Error> {
     let stun1 = (shared::WIREPLUG_ORG_STUN1, shared::WIREPLUG_STUN_PORT)
         .to_socket_addrs()?
         .next()
@@ -76,7 +146,7 @@ pub fn detect_kind(local_port: u16) -> Result<NatKind, std::io::Error> {
         ) => {
             if port1 == port2 {
                 let observed_port = port1;
-                NatKind::FixedPortMapping(PortMappingNat::new(local_port, observed_port))
+                NatKind::FixedPortMapping(PortMapping::new(local_port, observed_port))
             } else {
                 NatKind::Hard
             }
@@ -93,4 +163,28 @@ pub fn detect_kind(local_port: u16) -> Result<NatKind, std::io::Error> {
         }
     };
     Ok(nat)
+}
+
+async fn request_port_mapping(new_port: u16) -> Option<u16> {
+    let cfg = portmapper::Config {
+        enable_upnp: false,
+        enable_pcp: true,
+        enable_nat_pmp: true,
+        protocol: Protocol::Udp,
+    };
+
+    let pm = portmapper::Client::new(cfg);
+
+    pm.update_local_port(std::num::NonZeroU16::new(new_port).unwrap());
+
+    log::debug!("trying to map udp port {new_port}");
+
+    let mut rx = pm.watch_external_address();
+    match rx.changed().await {
+        Ok(_) => rx.borrow().map(|mapping| mapping.port()),
+        Err(e) => {
+            log::error!("error: {e}");
+            None
+        }
+    }
 }
