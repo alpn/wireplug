@@ -75,21 +75,20 @@ async fn try_portmapping(service: PortMappingService) {
 }
 
 pub(crate) async fn probe() -> anyhow::Result<()> {
-    let mut netinfo = NetInfo::detect("");
+    let netinfo = NetInfo::detect("");
     let new_port = utils::get_random_port();
-    match nat::detect_kind(new_port) {
-        Ok(nat) => {
-            if matches!(nat, nat::NatKind::Hard) {
-                netinfo.hard_nat = true;
-            }
-        }
-        Err(e) => {
-            log::warn!("failed to perform NAT detection: {e}");
-            return Ok(());
-        }
-    };
     println!("Network:");
     println!("{netinfo}");
+
+    println!("NAT:");
+    match nat::detect_kind(new_port) {
+        Ok(nat) => {
+            println!("{nat:?}");
+        }
+        Err(e) => {
+            eprintln!("failed to perform NAT detection: {e}");
+        }
+    };
 
     let res = tokio::time::timeout(Duration::from_secs(5), async {
         tokio::join!(

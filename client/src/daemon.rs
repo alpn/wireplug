@@ -17,7 +17,7 @@ use n0_watcher::{self, Watcher};
 use crate::{
     announce, nat,
     netstat::{self, NetInfo, NetworkState},
-    utils, wg_interface,
+    wg_interface,
 };
 
 static MON_SOCK: &str = "/var/run/wireplugd.sock";

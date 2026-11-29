@@ -1,9 +1,7 @@
 use portmapper::Protocol;
 use shared::protocol;
 use std::{
-    io::Write,
-    net::{SocketAddr, ToSocketAddrs, UdpSocket},
-    time::Duration,
+    io::Write, net::{SocketAddr, ToSocketAddrs, UdpSocket}, time::Duration,
 };
 
 use crate::utils;

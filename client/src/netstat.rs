@@ -13,7 +13,6 @@ pub(crate) struct NetInfo {
     wan_ipv4: Option<Ipv4Addr>,
     pub(crate) wan_ipv6: Option<Ipv6Addr>,
     pub(crate) lan_addrs: Vec<IpNet>,
-    pub(crate) hard_nat: bool,
     /*
     default_gateway: String,
     dns_server: String,
@@ -45,11 +44,6 @@ impl Display for NetInfo {
         for l in &self.lan_addrs {
             writeln!(f, "\tLAN IP: {:?}", l)?;
         }
-        write!(f, "\tNAT: ")?;
-        match self.hard_nat {
-            true => writeln!(f, "relay required")?,
-            false => writeln!(f, "easy")?,
-        };
         Ok(())
     }
 }
@@ -77,7 +71,6 @@ impl NetInfo {
             wan_ipv4,
             wan_ipv6,
             lan_addrs,
-            hard_nat: false,
         }
     }
     pub(crate) fn online(&self) -> bool {
@@ -101,9 +94,6 @@ impl NetworkState {
             last_online: None,
             wg_if_name: wg_if_name.to_owned(),
         })
-    }
-    pub fn set_hard_nat(&mut self, hard_nat: bool) {
-        self.current.hard_nat = hard_nat;
     }
     pub async fn has_endpoint_changed(&mut self, state: Option<netwatch::netmon::State>) -> bool {
         if self.last_online.is_none() && self.update_and_detect_public_ip_change() {
@@ -185,9 +175,5 @@ impl NetworkState {
     }
     pub(crate) fn get_current(&self) -> Option<NetInfo> {
         Some(self.current.clone())
-    }
-
-    pub(crate) fn needs_relay(&self) -> bool {
-        self.current.hard_nat
     }
 }
