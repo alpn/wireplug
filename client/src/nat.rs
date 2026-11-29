@@ -1,7 +1,8 @@
 use portmapper::Protocol;
 use shared::protocol;
 use std::{
-    io::Write, net::{SocketAddr, ToSocketAddrs, UdpSocket}, time::Duration,
+    io::Write,
+    net::{SocketAddr, ToSocketAddrs},
 };
 
 use crate::utils;
@@ -68,13 +69,16 @@ impl NatHolePunchingState {
         match self {
             Self::Unknown => {
                 let new_port = utils::get_random_port();
-                *self = match detect_kind(new_port).unwrap() {
-                    NatKind::Easy => {
-                        Self::HasPortMapping(PortMapping::new(new_port, new_port))
+                let nat = match detect_kind(new_port).await {
+                    Ok(nat) => nat,
+                    Err(e) => {
+                        log::warn!("NatHolePunchingState: NAT detection failed - {e}");
+                        return;
                     }
-                    NatKind::FixedPortMapping(port_mapping) => {
-                        Self::HasPortMapping(port_mapping)
-                    }
+                };
+                *self = match nat {
+                    NatKind::Easy => Self::HasPortMapping(PortMapping::new(new_port, new_port)),
+                    NatKind::FixedPortMapping(port_mapping) => Self::HasPortMapping(port_mapping),
                     NatKind::Hard => Self::TryPortMapping,
                 };
             }
@@ -95,7 +99,7 @@ impl NatHolePunchingState {
     }
 }
 
-fn send_stun_request(
+async fn send_stun_request(
     dst: SocketAddr,
     local_port: u16,
 ) -> Result<protocol::WireplugStunResponse, std::io::Error> {
@@ -108,21 +112,20 @@ fn send_stun_request(
     buf = postcard::to_extend(&request, buf)
         .map_err(|e| std::io::Error::other(format!("encoding error: {e}")))?;
 
-    let socket = UdpSocket::bind(format!("0.0.0.0:{local_port}"))?;
-    socket.set_read_timeout(Some(Duration::from_millis(500)))?;
-    if buf.len() != socket.send_to(&buf, dst)? {
+    let socket = tokio::net::UdpSocket::bind(format!("0.0.0.0:{local_port}")).await?;
+    if buf.len() != socket.send_to(&buf, dst).await? {
         return Err(std::io::Error::other("send_stun_request() failed"));
     }
 
     let mut res = [0u8; 1024];
-    let _ = socket.recv(&mut res)?;
+    let _ = socket.recv(&mut res).await?;
     let response: protocol::WireplugStunResponse = postcard::from_bytes(&res)
         .map_err(|e| std::io::Error::other(format!("encoding error: {e}")))?;
 
     Ok(response)
 }
 
-pub(crate) fn detect_kind(local_port: u16) -> Result<NatKind, std::io::Error> {
+pub(crate) async fn detect_kind(local_port: u16) -> Result<NatKind, std::io::Error> {
     let stun1 = (shared::WIREPLUG_ORG_STUN1, shared::WIREPLUG_STUN_PORT)
         .to_socket_addrs()?
         .next()
@@ -132,8 +135,8 @@ pub(crate) fn detect_kind(local_port: u16) -> Result<NatKind, std::io::Error> {
         .next()
         .expect("could not resolve STUN address");
     let nat = match (
-        send_stun_request(stun1, local_port)?.result,
-        send_stun_request(stun2, local_port)?.result,
+        send_stun_request(stun1, local_port).await?.result,
+        send_stun_request(stun2, local_port).await?.result,
     ) {
         (protocol::WireplugStunResult::SamePort, protocol::WireplugStunResult::SamePort) => {
             NatKind::Easy

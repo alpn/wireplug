@@ -81,7 +81,7 @@ pub(crate) async fn probe() -> anyhow::Result<()> {
     println!("{netinfo}");
 
     println!("NAT:");
-    match nat::detect_kind(new_port) {
+    match nat::detect_kind(new_port).await {
         Ok(nat) => {
             println!("{nat:?}");
         }
