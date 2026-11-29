@@ -22,32 +22,6 @@ use crate::{
 
 static MON_SOCK: &str = "/var/run/wireplugd.sock";
 
-async fn get_port_to_announce(traverse_nat: bool) -> Option<u16> {
-    let new_port = utils::get_random_port();
-    let new_port = if traverse_nat {
-        let nat_kind = match nat::detect_kind(new_port) {
-            Ok(res) => res,
-            Err(e) => {
-                log::warn!("failed to perform NAT detection: {e}");
-                tokio::time::sleep(Duration::from_secs(5)).await;
-                return None;
-            }
-        };
-        match nat_kind {
-            nat::NatKind::Easy => new_port,
-            nat::NatKind::FixedPortMapping(port_mapping_nat) => port_mapping_nat.obsereved_port,
-            nat::NatKind::Hard => {
-                log::warn!("Destination-Dependent NAT detected");
-                new_port
-            }
-        }
-    } else {
-        new_port
-    };
-
-    Some(new_port)
-}
-
 pub(crate) fn handle_inactive_peers(
     ifname: &str,
     peer_tracker: &mut wg_interface::PeerTracker,
@@ -165,7 +139,7 @@ pub(crate) async fn monitor_interface(ifname: &str, traverse_nat: bool) -> anyho
     });
 
     log::info!("monitoring interface: {ifname} | NAT travesal={traverse_nat}");
-    let mut port_to_announce = None;
+    let mut holepunching_state = nat::NatHolePunchingState::default();
 
     loop {
         let mut netmon_update_stream = netmon.interface_state().stream_updates_only();
@@ -173,25 +147,25 @@ pub(crate) async fn monitor_interface(ifname: &str, traverse_nat: bool) -> anyho
             biased;
             state = netmon_update_stream.next() => {
                 if shared_netstate.lock().await.has_endpoint_changed(state).await {
-                    port_to_announce = None;
+                    holepunching_state = nat::NatHolePunchingState::default();
                 }
                 continue;
 
             },
-            port = get_port_to_announce(traverse_nat), if port_to_announce.is_none() && shared_netstate.lock().await.is_online() => {
-                port_to_announce = port;
-                let Some(new_port) = port_to_announce else {
-                    continue;
-                };
-
-                log::debug!("updating listen port to {new_port:?} ..");
-                // wait before reusing the port
-                tokio::time::sleep(Duration::from_secs(3)).await;
-                if let Err(e) = wg_interface::update_port(ifname, new_port) {
-                    log::error!("failed to update wg port: {e}");
+            _ = holepunching_state.do_work(), if traverse_nat && holepunching_state.has_work() && shared_netstate.lock().await.is_online() => {
+                if let Some(port) = holepunching_state.get_local_port() {
+                    log::debug!("{ifname}: updating wg port to {port} ..");
+                    // wait before reusing the port
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    if let Err(e) = wg_interface::update_port(ifname, port) {
+                        log::error!("{ifname}: failed to update wg port: {e}");
+                        continue;
+                    }
+                    wg_interface::get_all_peers(ifname)?
+                }
+                else {
                     continue;
                 }
-                wg_interface::get_all_peers(ifname)?
             },
             _ = tokio::time::sleep(Duration::from_secs(wg_interface::COMMON_PKA.into())) => {
                 if shared_netstate.lock().await.is_online() {
@@ -212,7 +186,7 @@ pub(crate) async fn monitor_interface(ifname: &str, traverse_nat: bool) -> anyho
             log::warn!("no NetInfo - skipping");
             continue;
         };
-        let Some(port_to_announce) = port_to_announce else {
+        let Some(port_to_announce) = holepunching_state.get_public_port() else {
             log::warn!("no port_to_announce - skipping");
             continue;
         };
@@ -222,7 +196,7 @@ pub(crate) async fn monitor_interface(ifname: &str, traverse_nat: bool) -> anyho
             inactive_peers,
             netinfo,
             port_to_announce,
-            shared_netstate.lock().await.needs_relay(),
+            holepunching_state.needs_relay(),
         )?;
     }
 }
