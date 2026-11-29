@@ -35,14 +35,14 @@ pub(crate) enum NatHolePunchingState {
     #[default]
     Unknown,
     //NoNat,
-    FixedPortMapping(PortMapping),
     TryPortMapping,
-    Unreachable,
+    HasPortMapping(PortMapping),
+    Failed,
 }
 
 impl NatHolePunchingState {
     pub(crate) fn get_local_port(self) -> Option<u16> {
-        if let Self::FixedPortMapping(mapping) = self {
+        if let Self::HasPortMapping(mapping) = self {
             Some(mapping.local_port)
         } else {
             None
@@ -50,7 +50,7 @@ impl NatHolePunchingState {
     }
 
     pub(crate) fn get_public_port(self) -> Option<u16> {
-        if let Self::FixedPortMapping(mapping) = self {
+        if let Self::HasPortMapping(mapping) = self {
             Some(mapping.public_port)
         } else {
             None
@@ -62,7 +62,7 @@ impl NatHolePunchingState {
     }
 
     pub(crate) fn needs_relay(self) -> bool {
-        matches!(self, Self::Unreachable)
+        matches!(self, Self::Failed)
     }
 
     pub(crate) async fn do_work(&mut self) {
@@ -72,10 +72,10 @@ impl NatHolePunchingState {
                 let new_port = utils::get_random_port();
                 *self = match detect_kind(new_port).unwrap() {
                     NatKind::Easy => {
-                        Self::FixedPortMapping(PortMapping::new(new_port, new_port))
+                        Self::HasPortMapping(PortMapping::new(new_port, new_port))
                     }
                     NatKind::FixedPortMapping(port_mapping) => {
-                        Self::FixedPortMapping(port_mapping)
+                        Self::HasPortMapping(port_mapping)
                     }
                     NatKind::Hard => Self::TryPortMapping,
                 };
@@ -84,9 +84,9 @@ impl NatHolePunchingState {
                 let new_port = utils::get_random_port();
                 *self = match request_port_mapping(new_port).await {
                     Some(mapped_port) => {
-                        Self::FixedPortMapping(PortMapping::new(new_port, mapped_port))
+                        Self::HasPortMapping(PortMapping::new(new_port, mapped_port))
                     }
-                    None => Self::Unreachable,
+                    None => Self::Failed,
                 }
             }
             _ => {
