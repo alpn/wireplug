@@ -113,7 +113,6 @@ pub(crate) async fn monitor_interface(ifname: &str, traverse_nat: bool) -> anyho
     tokio::spawn(async move {
         if let Err(e) = tokio::fs::remove_file(MON_SOCK).await {
             log::warn!("failed to unlink monitoring socket {}: {e}", MON_SOCK);
-            return;
         }
         match tokio::net::UnixListener::bind(MON_SOCK) {
             Ok(unix_listener) => {
