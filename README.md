@@ -114,9 +114,9 @@ No account or signup process is required to use the service.
 
 - [x] No mapping
 - [x] Fixed mapping
-- [ ] Destination-dependent mapping - UPnP IGD
-- [ ] Destination-dependent mapping - NAT-PMP
-- [ ] Destination-dependent mapping - PCP
+- [ ] UPnP
+- [x] NAT-PMP
+- [x] PCP
 - [ ] Relay server (last resort)
 
 ### LAN
