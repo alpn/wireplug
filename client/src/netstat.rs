@@ -5,18 +5,18 @@ use std::{
 
 use ipnet::IpNet;
 use netwatch::{
-    netmon::State,
+    interfaces::HomeRouter, netmon::State,
 };
 
 use crate::utils;
 
 #[derive(Default, Debug, Clone)]
 pub(crate) struct NetInfo {
-    wan_ipv4: Option<Ipv4Addr>,
+    pub(crate) home_router: Option<HomeRouter>,
+    pub(crate) wan_ipv4: Option<Ipv4Addr>,
     pub(crate) wan_ipv6: Option<Ipv6Addr>,
     pub(crate) lan_addrs: Vec<IpNet>,
     /*
-    default_gateway: String,
     dns_server: String,
      */
 }
@@ -51,6 +51,7 @@ impl Display for NetInfo {
 }
 impl NetInfo {
     pub(crate) fn detect(if_name: &str) -> Self {
+        let home_router = HomeRouter::new();
         let (mut wan_ipv4, mut wan_ipv6) = innernet_publicip::get_both();
         if wan_ipv4.is_none() && wan_ipv6.is_none() {
             (wan_ipv4, wan_ipv6) = utils::get_ip64_over_https();
@@ -70,6 +71,7 @@ impl NetInfo {
             }
         };
         NetInfo {
+            home_router,
             wan_ipv4,
             wan_ipv6,
             lan_addrs,
