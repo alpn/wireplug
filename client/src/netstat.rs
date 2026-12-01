@@ -1,10 +1,12 @@
 use std::{
-    collections::HashSet,
     fmt::Display,
     net::{Ipv4Addr, Ipv6Addr},
 };
 
 use ipnet::IpNet;
+use netwatch::{
+    netmon::State,
+};
 
 use crate::utils;
 
@@ -82,6 +84,7 @@ impl NetInfo {
 }
 
 pub(crate) struct NetworkState {
+    netwatch_state: State,
     current: NetInfo,
     last_online: Option<NetInfo>,
     wg_if_name: String,
@@ -89,7 +92,9 @@ pub(crate) struct NetworkState {
 
 impl NetworkState {
     pub async fn new(wg_if_name: &str) -> anyhow::Result<Self> {
+        let nw_state = State::new().await;
         Ok(Self {
+            netwatch_state: nw_state,
             current: NetInfo::default(),
             last_online: None,
             wg_if_name: wg_if_name.to_owned(),
@@ -104,43 +109,24 @@ impl NetworkState {
             self.reset();
             return false;
         };
-        let Some(default_route_interface_name) = state.default_route_interface else {
-            log::warn!("netmon: no deafult route");
+
+        let old = std::mem::replace(&mut self.netwatch_state, state);
+
+        /*
+        let Some(default_route_interface_name) = self.nw_state.default_route_interface else {
+            log::warn!("NetState: no deafult route");
             self.reset();
             return false;
         };
+        */
 
-        let Some(default_route_interface) = state.interfaces.get(&default_route_interface_name)
-        else {
-            log::warn!("netmon: could not get deafult route interface");
-            self.reset();
-            return false;
-        };
-
-        let current_lan_set: HashSet<_> = self
-            .current
-            .lan_addrs
-            .clone()
-            .into_iter()
-            .filter_map(|addr| match addr {
-                IpNet::V4(ipv4_net) => Some(ipv4_net),
-                IpNet::V6(_) => None,
-            })
-            .collect();
-
-        let new_lan_set: HashSet<_> = default_route_interface
-            .addrs()
-            .filter_map(|addr| match addr {
-                netwatch::interfaces::IpNet::V4(ipv4_net) => Some(ipv4_net),
-                _ => None,
-            })
-            .collect();
-
-        if current_lan_set != new_lan_set {
+        if self.netwatch_state.is_major_change(&old) {
             log::debug!(
-                "netmon: local ip changed {:?} -> {:?}",
-                current_lan_set,
-                new_lan_set
+                "NetState: major change detected",
+            );
+            log::trace!(
+                "NetState state: {:?}",
+                self.netwatch_state
             );
             if self.update_and_detect_public_ip_change() {
                 log::info!("netmon: new public ip");
