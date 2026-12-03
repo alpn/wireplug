@@ -48,7 +48,7 @@ impl Log for TmpLogger {
 }
 
 unsafe extern "C" {
-    fn daemon(nochdir: i32, noclose: i32) -> i32;
+    fn daemon(nochdir: std::ffi::c_int, noclose: std::ffi::c_int) -> std::ffi::c_int;
 }
 
 pub fn daemonize() -> std::io::Result<()> {
