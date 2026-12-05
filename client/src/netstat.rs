@@ -3,12 +3,9 @@ use std::{
     net::{Ipv4Addr, Ipv6Addr},
 };
 
-use ipnet::IpNet;
-use netwatch::{
-    interfaces::HomeRouter, netmon::State,
-};
-
 use crate::utils;
+use ipnet::IpNet;
+use netwatch::{interfaces::HomeRouter, netmon::State};
 
 #[derive(Default, Debug, Clone)]
 pub(crate) struct NetInfo {
@@ -69,13 +66,24 @@ impl NetInfo {
                 );
             }
         }
-        let lan_addrs = match utils::get_lan_addrs(if_name) {
+        let mut lan_addrs = match utils::get_lan_addrs(if_name) {
             Ok(v) => v,
             Err(e) => {
                 log::warn!("could not get LAN addresses: {e}");
                 vec![]
             }
         };
+        log::trace!("lan_addrs: {lan_addrs:?}");
+        if let Some(default_outbound_local_ip) = home_router.as_ref().and_then(|r| r.my_ip)
+            && let Some(i) = lan_addrs
+                .iter()
+                .position(|addr| addr.addr() == default_outbound_local_ip)
+        {
+            log::trace!("default_outbound_local_ip: {default_outbound_local_ip:?}");
+            lan_addrs.swap(0, i);
+        }
+        log::trace!("lan_addrs reordered: {lan_addrs:?}");
+
         NetInfo {
             home_router,
             wan_ipv4,
