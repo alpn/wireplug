@@ -23,6 +23,12 @@ pub(crate) struct NetInfo {
 
 impl PartialEq for NetInfo {
     fn eq(&self, other: &Self) -> bool {
+        if let (Some(self_router), Some(other_router)) =
+            (self.home_router.as_ref(), other.home_router.as_ref())
+            && self_router.gateway != other_router.gateway
+        {
+            return false;
+        };
         self.wan_ipv4 == other.wan_ipv4
             && self.wan_ipv6 == other.wan_ipv6
             && self.lan_addrs == other.lan_addrs
