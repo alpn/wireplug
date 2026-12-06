@@ -139,10 +139,7 @@ pub(crate) async fn monitor_interface(ifname: &str, traverse_nat: bool) -> anyho
 
     log::info!("monitoring interface: {ifname} | NAT travesal={traverse_nat}");
     let mut holepunching_state = nat::NatHolePunchingState::default();
-    shared_netstate
-        .lock()
-        .await
-        .detect_new_public_ip();
+    shared_netstate.lock().await.detect_new_public_ip();
 
     loop {
         let mut netmon_update_stream = netmon.interface_state().stream_updates_only();

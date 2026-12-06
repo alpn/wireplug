@@ -1,4 +1,5 @@
 use crate::{nat, netstat::NetInfo, utils};
+use netwatch::interfaces::HomeRouter;
 use portmapper::Protocol;
 use std::time::Duration;
 
@@ -76,11 +77,19 @@ async fn try_portmapping(service: PortMappingService) {
 
 pub(crate) async fn probe() -> anyhow::Result<()> {
     let netinfo = NetInfo::detect("");
-    let new_port = utils::get_random_port();
     println!("Network:");
     println!("{netinfo}");
 
-    println!("NAT:");
+    if let Some(default_route_interface) = netwatch::interfaces::default_route_interface().await {
+        println!("default route interface: {default_route_interface}");
+    }
+
+    if let Some(nw_home_router) = HomeRouter::new() {
+        println!("HomeRouter: {nw_home_router:?}");
+    }
+
+    print!("NAT: ");
+    let new_port = utils::get_random_port();
     match nat::detect_kind(new_port).await {
         Ok(nat) => {
             println!("{nat:?}");
