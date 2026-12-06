@@ -152,7 +152,8 @@ pub(crate) async fn monitor_interface(ifname: &str, traverse_nat: bool) -> anyho
                 continue;
 
             },
-            _ = holepunching_state.do_work(), if traverse_nat && holepunching_state.has_work() && shared_netstate.lock().await.is_online() => {
+            _ = holepunching_state.do_work(), if traverse_nat && holepunching_state.has_work() &&
+                shared_netstate.lock().await.is_online() => {
                 if let Some(port) = holepunching_state.get_local_port() {
                     log::debug!("{ifname}: updating wg port to {port} ..");
                     // wait before reusing the port
