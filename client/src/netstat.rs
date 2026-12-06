@@ -117,7 +117,7 @@ impl NetworkState {
         })
     }
     pub async fn has_endpoint_changed(&mut self, state: Option<netwatch::netmon::State>) -> bool {
-        if self.last_online.is_none() && self.update_and_detect_public_ip_change() {
+        if self.last_online.is_none() && self.detect_new_public_ip() {
             return true;
         }
         let Some(state) = state else {
@@ -128,23 +128,10 @@ impl NetworkState {
 
         let old = std::mem::replace(&mut self.netwatch_state, state);
 
-        /*
-        let Some(default_route_interface_name) = self.nw_state.default_route_interface else {
-            log::warn!("NetState: no deafult route");
-            self.reset();
-            return false;
-        };
-        */
-
         if self.netwatch_state.is_major_change(&old) {
-            log::debug!(
-                "NetState: major change detected",
-            );
-            log::trace!(
-                "NetState state: {:?}",
-                self.netwatch_state
-            );
-            if self.update_and_detect_public_ip_change() {
+            log::debug!("NetState: major change detected",);
+            log::trace!("NetState state: {:?}", self.netwatch_state);
+            if self.detect_new_public_ip() {
                 log::info!("netmon: new public ip");
                 return true;
             }
@@ -154,7 +141,12 @@ impl NetworkState {
     /// Update current NetInfo, and check if we have a new public IP.
     /// If we went offline, or back online but with the same public IP
     /// as before, this will return `false`
-    pub(crate) fn update_and_detect_public_ip_change(&mut self) -> bool {
+    pub(crate) fn detect_new_public_ip(&mut self) -> bool {
+        if self.netwatch_state.default_route_interface.is_none() {
+            log::warn!("NetState: no deafult route");
+            self.reset();
+            return false;
+        };
         self.current = NetInfo::detect(&self.wg_if_name);
         if self.current.offline() {
             log::debug!("netmon: Offline");

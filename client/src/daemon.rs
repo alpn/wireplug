@@ -142,7 +142,7 @@ pub(crate) async fn monitor_interface(ifname: &str, traverse_nat: bool) -> anyho
     shared_netstate
         .lock()
         .await
-        .update_and_detect_public_ip_change();
+        .detect_new_public_ip();
 
     loop {
         let mut netmon_update_stream = netmon.interface_state().stream_updates_only();

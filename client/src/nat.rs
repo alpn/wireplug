@@ -76,6 +76,7 @@ impl NatHolePunchingState {
                         return;
                     }
                 };
+                log::info!("NatHolePunchingState: NAT type is - {nat:?}");
                 *self = match nat {
                     NatKind::Easy => Self::HasPortMapping(PortMapping::new(new_port, new_port)),
                     NatKind::FixedPortMapping(port_mapping) => Self::HasPortMapping(port_mapping),
