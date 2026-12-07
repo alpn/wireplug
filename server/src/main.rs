@@ -91,10 +91,12 @@ async fn start(cli: Cli) -> anyhow::Result<()> {
     let wp_listen_addr = format!("{}:{}", config.wp_listen_on, shared::WIREPLUG_WPCOD_PORT);
     let listener = TcpListener::bind(&wp_listen_addr).await?;
 
-    // let async tasks schedule before lockdown
-    sleep(Duration::from_secs(1)).await;
     #[cfg(target_os = "openbsd")]
-    lockdown::step2(cli.monitor)?;
+    {
+        // let async tasks schedule before lockdown
+        sleep(Duration::from_secs(1)).await;
+        lockdown::step2(cli.monitor)?;
+    }
 
     let s = Arc::clone(&storage);
     tokio::spawn(async move {
