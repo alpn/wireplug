@@ -112,7 +112,10 @@ async fn start(cli: Cli) -> anyhow::Result<()> {
         log::info!("spawning STUN service @{stun_addr:?}");
         tokio::spawn(async move {
             let bind_to = format!("{stun_addr}:{}", shared::WIREPLUG_STUN_PORT);
-            let sa: SocketAddr = bind_to.parse().unwrap();
+            let Ok(sa) = bind_to.parse::<SocketAddr>() else {
+                log::error!("bad address: {bind_to}");
+                return;
+            };
             stun::start_serving(sa).await;
         });
     }
