@@ -16,9 +16,7 @@ const RELAY_ENABLED: bool = false;
 
 #[derive(Clone)]
 struct Record {
-    // XXX ipv4 is currently not optional
-    // pub wan_ipv4: Option<Ipv4Addr>,
-    pub wan_ipv4: Ipv4Addr,
+    pub wan_ipv4: Option<Ipv4Addr>,
     pub wan_ipv6: Option<Ipv6Addr>,
     pub lan_addrs: Vec<ipnet::IpNet>,
     pub wg_port: u16,
@@ -28,7 +26,7 @@ struct Record {
 
 impl Record {
     fn new(
-        wan_ipv4: Ipv4Addr,
+        wan_ipv4: Option<Ipv4Addr>,
         wan_ipv6: Option<Ipv6Addr>,
         lan_addrs: Vec<ipnet::IpNet>,
         wg_port: u16,
@@ -95,7 +93,9 @@ pub(crate) async fn get_peer_endpoints(
             .get(&(peer.to_owned(), announcement.initiator_pubkey.to_owned()))
         {
             Some(record) => {
-                if announcing_peer_addr.ip() == record.wan_ipv4 {
+                if let Some(ipv4) = record.wan_ipv4
+                    && ipv4 == announcing_peer_addr.ip()
+                {
                     WireplugEndpoint::LocalNetwork {
                         ipv6: record.wan_ipv6,
                         lan_addrs: record.lan_addrs.clone(),
@@ -126,7 +126,7 @@ pub(crate) async fn get_peer_endpoints(
                     }
                 } else {
                     WireplugEndpoint::RemoteNetwork {
-                        ipv4: Some(record.wan_ipv4),
+                        ipv4: record.wan_ipv4,
                         ipv6: record.wan_ipv6,
                         wg_port: record.wg_port,
                     }
@@ -163,10 +163,8 @@ pub(crate) async fn process_announcement(
     storage: &SharedStorage,
 ) -> std::io::Result<()> {
     let announing_peer_ipv4 = match announcing_peer_addr.ip() {
-        IpAddr::V4(ipv4_addr) => ipv4_addr,
-        IpAddr::V6(_) => {
-            return Err(std::io::Error::other("bad ip"));
-        }
+        IpAddr::V4(ipv4_addr) => Some(ipv4_addr),
+        IpAddr::V6(_) => None,
     };
     let mut storage_writer = storage.write().await;
     for peer in &announcement.peer_pubkeys {
