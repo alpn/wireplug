@@ -29,6 +29,7 @@ struct Cli {
     generate_config: bool,
     #[arg(short, long, help = "Preform network probing and exit")]
     net_probe: bool,
+    #[cfg(not(target_os = "macos"))]
     #[arg(required_unless_present = "net_probe")]
     interface_name: Option<String>,
     #[arg(long)]
@@ -95,9 +96,12 @@ fn main() {
         std::process::exit(0);
     }
 
+    #[cfg(not(target_os = "macos"))]
     let ifname = &cli
         .interface_name
         .expect("interface_name is required when net_probe is absent");
+    #[cfg(target_os = "macos")]
+    let ifname = &"wpwg0".to_string();
 
     if cli.generate_config {
         match config::generate_example_to_file(ifname) {
