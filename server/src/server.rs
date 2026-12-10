@@ -1,6 +1,6 @@
 use std::{fmt::Write, net::SocketAddr, sync::Arc};
 
-use shared::protocol::{self, WireplugResponse};
+use shared::protocol::{self, WireplugEndpoint, WireplugResponse};
 use tokio::net::TcpListener;
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
@@ -8,6 +8,7 @@ use tokio::{
 };
 use tokio_rustls::TlsAcceptor;
 
+use crate::peering::test_mode_parse_endpoint;
 use crate::{
     peering::{self, SharedStorage},
     relay::SharedRelayManager,
@@ -46,6 +47,7 @@ async fn handle_connection<S>(
     storage: peering::SharedStorage,
     relay_manager: SharedRelayManager,
     server_stats: SharedServerStats,
+    test_mode_endpoint: Option<WireplugEndpoint>,
 ) -> anyhow::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -83,9 +85,18 @@ where
         return Ok(());
     }
 
-    let res_peers =
-        peering::get_peer_endpoints(&announcement, announcing_peer_addr, &storage, relay_manager)
-            .await;
+    let res_peers = match test_mode_endpoint {
+        Some(test_endpoint) => peering::test_mode_get_peer_endpoints(&announcement, &test_endpoint),
+        None => {
+            peering::get_peer_endpoints(
+                &announcement,
+                announcing_peer_addr,
+                &storage,
+                relay_manager,
+            )
+            .await
+        }
+    };
 
     let response = WireplugResponse::from_peer_endpoints(res_peers);
     let encoded_message = postcard::to_allocvec(&response)?;
@@ -114,7 +125,13 @@ pub(crate) async fn serve(
     storage: &SharedStorage,
     relay_manager: SharedRelayManager,
     server_stats: SharedServerStats,
+    test_mode: Option<String>,
 ) {
+    let test_mode_endpoint = test_mode
+        .and_then(|endpoint| test_mode_parse_endpoint(endpoint).ok());
+    if test_mode_endpoint.is_some() {
+        log::warn!("running in test_mode with endpoint: {test_mode_endpoint:?}");
+    }
     loop {
         let (socket, peer_addr) = match listener.accept().await {
             Ok(accepted) => accepted,
@@ -128,6 +145,7 @@ pub(crate) async fn serve(
         let rm = Arc::clone(&relay_manager);
         let ss = Arc::clone(&server_stats);
 
+        let test_mode_endpoint = test_mode_endpoint.clone();
         tokio::spawn(async move {
             let stream = match acceptor.accept(socket).await {
                 Ok(s) => s,
@@ -139,7 +157,9 @@ pub(crate) async fn serve(
             };
 
             log::info!("handling request over TLS from {peer_addr:?}");
-            if let Err(e) = handle_connection(stream, peer_addr, s, rm, ss).await {
+            if let Err(e) =
+                handle_connection(stream, peer_addr, s, rm, ss, test_mode_endpoint).await
+            {
                 log::error!("{e}");
             }
         });

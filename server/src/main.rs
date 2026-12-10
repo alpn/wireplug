@@ -41,6 +41,8 @@ struct Cli {
     debug: bool,
     #[arg(short, long)]
     monitor: bool,
+    #[arg(short, long)]
+    test_mode: Option<String>,
 }
 
 static LOGGER: TmpLogger = TmpLogger;
@@ -122,7 +124,15 @@ async fn start(cli: Cli) -> anyhow::Result<()> {
     }
 
     log::info!("serving peer discovery @{wp_listen_addr:?}");
-    server::serve(listener, acceptor, &storage, relay_manager, server_stats).await;
+    server::serve(
+        listener,
+        acceptor,
+        &storage,
+        relay_manager,
+        server_stats,
+        cli.test_mode,
+    )
+    .await;
 
     Ok(())
 }

@@ -195,3 +195,31 @@ pub(crate) async fn remove_old_records(storage: &SharedStorage) -> std::io::Resu
     });
     Ok(())
 }
+pub(crate) fn test_mode_parse_endpoint(
+    test_mode_endpoint: String,
+) -> anyhow::Result<WireplugEndpoint> {
+    Ok(match test_mode_endpoint.parse()? {
+        SocketAddr::V4(socket_addr_v4) => WireplugEndpoint::RemoteNetwork {
+            ipv4: Some(*socket_addr_v4.ip()),
+            ipv6: None,
+            wg_port: socket_addr_v4.port(),
+        },
+        SocketAddr::V6(socket_addr_v6) => WireplugEndpoint::RemoteNetwork {
+            ipv4: None,
+            ipv6: Some(*socket_addr_v6.ip()),
+            wg_port: socket_addr_v6.port(),
+        },
+    })
+}
+
+pub(crate) fn test_mode_get_peer_endpoints(
+    announcement: &WireplugAnnouncement,
+    test_mode_endpoint: &WireplugEndpoint,
+) -> HashMap<String, WireplugEndpoint> {
+    let mut res_peers = HashMap::new();
+
+    for peer in &announcement.peer_pubkeys {
+        res_peers.insert(peer.to_owned(), test_mode_endpoint.to_owned());
+    }
+    res_peers
+}
